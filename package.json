@@ -1,0 +1,28 @@
+{
+  "name": "repodoctor",
+  "version": "0.1.0",
+  "description": "RepoDoctor - Frontend repository health scanner",
+  "license": "MIT",
+  "author": "",
+  "bin": {
+    "repodoctor": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "node --enable-source-maps ./dist/cli.js scan .",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

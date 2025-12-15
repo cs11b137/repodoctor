@@ -1,0 +1,88 @@
+name: RepoDoctor Scan
+description: Run repodoctor scan and upload REPORT.md artifact (optionally comment score on PR)
+inputs:
+  path:
+    description: Path to scan
+    required: false
+    default: "."
+  config:
+    description: Path to repodoctor.config.json (optional)
+    required: false
+    default: ""
+  fail-under:
+    description: Fail job if score < N (optional)
+    required: false
+    default: ""
+  out-dir:
+    description: Output directory for report files (optional)
+    required: false
+    default: ""
+  rules:
+    description: Additional rules sources (newline-separated, optional)
+    required: false
+    default: ""
+  strict:
+    description: Strict external rules loading (true/false)
+    required: false
+    default: "false"
+  comment:
+    description: Comment score on PR (true/false)
+    required: false
+    default: "false"
+outputs:
+  score:
+    description: Total score (0-100)
+runs:
+  using: "composite"
+  steps:
+    - name: Install RepoDoctor (npx)
+      shell: bash
+      run: |
+        echo "RepoDoctor uses npx to run. Pin repodoctor version in your workflow for reproducibility."
+    - name: Run scan
+      shell: bash
+      run: |
+        set -euo pipefail
+        args=("${{ inputs.path }}")
+        if [ -n "${{ inputs.config }}" ]; then args+=(--config "${{ inputs.config }}"); fi
+        if [ -n "${{ inputs['out-dir'] }}" ]; then args+=(--out-dir "${{ inputs['out-dir'] }}"); fi
+        if [ -n "${{ inputs['fail-under'] }}" ]; then args+=(--fail-under "${{ inputs['fail-under'] }}"); fi
+        if [ "${{ inputs.strict }}" = "true" ]; then args+=(--strict); fi
+        if [ -n "${{ inputs.rules }}" ]; then
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            args+=(--rules "$line")
+          done <<< "${{ inputs.rules }}"
+        fi
+        npx -y repodoctor scan "${args[@]}"
+    - name: Read score
+      shell: bash
+      run: |
+        set -euo pipefail
+        base="${{ inputs['out-dir'] }}"
+        if [ -z "$base" ]; then base="${{ inputs.path }}"; fi
+        RD_OUT="$base" node -e "const fs=require('fs');const p=require('path');const r=JSON.parse(fs.readFileSync(p.join(process.env.RD_OUT,'report.json'),'utf8'));fs.appendFileSync(process.env.GITHUB_OUTPUT,`score=${r.score.total}\\n`);"
+    - name: Upload REPORT.md artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: repodoctor-report
+        path: ${{ inputs['out-dir'] != '' && format('{0}/REPORT.md', inputs['out-dir']) || format('{0}/REPORT.md', inputs.path) }}
+    - name: Comment score (PR only)
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      env:
+        RD_OUT_DIR: ${{ inputs['out-dir'] }}
+        RD_REPO_PATH: ${{ inputs.path }}
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+          const base = process.env.RD_OUT_DIR || process.env.RD_REPO_PATH;
+          const report = JSON.parse(fs.readFileSync(path.join(base, 'report.json'), 'utf8'));
+          const body = `## RepoDoctor\n\nScore: **${report.score.total}/100**\n\nArtifact: REPORT.md`;
+          await github.rest.issues.createComment({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.issue.number,
+            body
+          });
